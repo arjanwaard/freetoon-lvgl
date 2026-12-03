@@ -229,11 +229,13 @@ int ui_is_dimmed(void) {
    the touchscreen every 30 ms. Each of those wakes the CPU, which keeps the
    Toon 1's i.MX27 out of its idle state and warms the case right next to the
    room-temperature sensor (the reading drifts ~0.5 C up after a restart).
-   Slow both timers down while dimmed and restore the defaults on wake.
-   A touch is still picked up within DIM_INDEV_PERIOD_MS. Dim-screen
+   Slow both timers to 1 s while dimmed (the dim screen changes at most once
+   a second) and restore the defaults on wake. A touch is not delayed: the
+   main loop waits on the touchscreen itself while dimmed and runs the read
+   timer as soon as it fires (see main.c). Dim-screen
    animations need the normal frame rate, so leave the timers alone then. */
-#define DIM_REFR_PERIOD_MS   100
-#define DIM_INDEV_PERIOD_MS  100
+#define DIM_REFR_PERIOD_MS  1000
+#define DIM_INDEV_PERIOD_MS 1000
 /* FreeToon's own timers (home-screen refresh, animation queue 50 ms, HA
    command queue 100 ms, doorbell watch 200 ms, ...) keep running under the
    dim screen too, each at its own phase, and still woke the Toon 1 ~90x/s.
