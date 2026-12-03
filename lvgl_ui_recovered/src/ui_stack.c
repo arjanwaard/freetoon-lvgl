@@ -234,8 +234,55 @@ int ui_is_dimmed(void) {
    animations need the normal frame rate, so leave the timers alone then. */
 #define DIM_REFR_PERIOD_MS   100
 #define DIM_INDEV_PERIOD_MS  100
+/* FreeToon's own timers (home-screen refresh, animation queue 50 ms, HA
+   command queue 100 ms, doorbell watch 200 ms, ...) keep running under the
+   dim screen too, each at its own phase, and still woke the Toon 1 ~90x/s.
+   While dimmed, stretch every timer shorter than DIM_APP_MIN_PERIOD_MS to
+   that period and put the original back on wake. A timer created while
+   dimmed keeps its own period; one deleted while dimmed is simply not found
+   on restore. */
+#define DIM_APP_MIN_PERIOD_MS 1000
+#define DIM_MAX_STRETCHED      64
+static struct { lv_timer_t * t; uint32_t period; } stretched[DIM_MAX_STRETCHED];
+static int n_stretched = 0;
+
+static void stretch_app_timers(lv_timer_t * skip_a, lv_timer_t * skip_b) {
+    n_stretched = 0;
+    for (lv_timer_t * t = lv_timer_get_next(NULL); t; t = lv_timer_get_next(t)) {
+        if (t == skip_a || t == skip_b) continue;
+        if (t->period >= DIM_APP_MIN_PERIOD_MS) continue;
+        if (n_stretched >= DIM_MAX_STRETCHED) break;
+        stretched[n_stretched].t = t;
+        stretched[n_stretched].period = t->period;
+        n_stretched++;
+        lv_timer_set_period(t, DIM_APP_MIN_PERIOD_MS);
+    }
+}
+
+static void restore_app_timers(void) {
+    for (int i = 0; i < n_stretched; i++) {
+        for (lv_timer_t * t = lv_timer_get_next(NULL); t; t = lv_timer_get_next(t)) {
+            if (t == stretched[i].t) {
+                if (t->period == DIM_APP_MIN_PERIOD_MS)   /* not changed meanwhile */
+                    lv_timer_set_period(t, stretched[i].period);
+                break;
+            }
+        }
+    }
+    n_stretched = 0;
+}
+
 static void set_dim_timers(int dimmed) {
-    int slow = dimmed && !settings.anim_dim_enabled;
+    /* Radar or animations on the dim screen need their own frame rate. */
+    int slow = dimmed && !settings.anim_dim_enabled && !settings.radar_dim_mode;
+    if (slow && n_stretched == 0) {
+        lv_disp_t * dd = lv_disp_get_default();
+        lv_indev_t * id0 = lv_indev_get_next(NULL);
+        stretch_app_timers(dd ? dd->refr_timer : NULL,
+                           (id0 && id0->driver) ? id0->driver->read_timer : NULL);
+    } else if (!slow) {
+        restore_app_timers();
+    }
     lv_disp_t * d = lv_disp_get_default();
     if (d && d->refr_timer)
         lv_timer_set_period(d->refr_timer, slow ? DIM_REFR_PERIOD_MS : LV_DISP_DEF_REFR_PERIOD);
