@@ -134,11 +134,16 @@ static int wait_for_next(uint32_t delay_ms) {
         return 0;
     }
     struct pollfd pfd = { .fd = fd, .events = POLLIN, .revents = 0 };
-    if (poll(&pfd, 1, (int)delay_ms) > 0 && (pfd.revents & POLLIN)) {
+    int n = poll(&pfd, 1, (int)delay_ms);
+    if (n > 0 && (pfd.revents & POLLIN)) {
         if (g_touch_indev && g_touch_indev->driver && g_touch_indev->driver->read_timer)
             lv_timer_ready(g_touch_indev->driver->read_timer);
         return 1;
     }
+    /* A broken fd (device gone: POLLERR/POLLHUP/POLLNVAL) makes poll()
+       return at once on every pass; sleep normally so that can never
+       turn into a busy loop. */
+    if (n > 0) usleep(delay_ms * 1000u);
     return 0;
 }
 
